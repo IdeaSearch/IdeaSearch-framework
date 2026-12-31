@@ -1,3 +1,5 @@
+from hashlib import sha256
+
 from .utils import *
 from .errors import IdeaSearchInternalError
 if TYPE_CHECKING: from .ideasearcher import IdeaSearcher
@@ -110,9 +112,10 @@ class Island:
             evaluate_func = self.ideasearcher.get_evaluate_func()
             assert database_path is not None
             assert diary_path is not None
-            
+            assert evaluate_func is not None
+
             idea_source_path = f"{database_path}{seperator}ideas{seperator}{folder_name}"
-            idea_source_path_ideas = []
+            new_score_sheet = {}
             idea_source_score_sheet_path = f"{idea_source_path}{seperator}score_sheet_{folder_name}.json"
             idea_source_score_sheet: Optional[dict] = None
             
@@ -153,116 +156,43 @@ class Island:
                 
                 if not os.path.isfile(path): continue
                     
-                idea: Optional[Idea] = None
-                
-                if load_idea_skip_evaluation:
-                    
-                    assert idea_source_score_sheet is not None
-                    
-                    if basename(path) in idea_source_score_sheet:
-                        
-                        with open(
-                            file = path, 
-                            mode = "r", 
-                            encoding = "UTF-8"
-                        ) as file:
-                            content = file.read()
-                            
-                        recorded_item = idea_source_score_sheet[basename(path)]
-                            
-                        score = recorded_item["score"]
-                        info = recorded_item["info"]
-                        source = recorded_item["source"]
-                        level = recorded_item["level"]
-                        created_at = recorded_item["created_at"]
-                        raw_response = recorded_item.get("raw_response", "")
-                        
-                        if info == "": info = None
-                            
-                        idea = Idea(
-                            path = str(path),
-                            level = level,
-                            evaluate_func = None,
-                            content = content,
-                            score = score,
-                            raw_response = raw_response,
-                            info = info,
-                            source = source, 
-                            created_at = created_at,
-                        )
-                        
-                        if info is not None:
-                            with self._console_lock:
-                                append_to_file(
-                                    file_path=diary_path,
-                                    content=self._("【%d号岛屿】 已从 score sheet 文件中迅捷加载文件 %s 的评分与评语！") % (self.id, basename(path)),
-                                )
-                        else:
-                            with self._console_lock:
-                                append_to_file(
-                                    file_path=diary_path,
-                                    content=self._("【%d号岛屿】 已从 score sheet 文件中迅捷加载文件 %s 的评分！") % (self.id, basename(path)),
-                                )
-                        
-                    else:
-                        with self._console_lock:
-                            append_to_file(
-                                file_path=diary_path,
-                                content=self._("【%d号岛屿】 没有在 score sheet 文件中找到文件 %s ，迅捷加载失败！") % (self.id, basename(path)),
-                            )
-                        
-                        idea = Idea(
-                            level = 0,
-                            path = str(path),
-                            evaluate_func = evaluate_func,
-                            source = initial_source,
-                        )
-                    
-                else:
+                relative_path = path.relative_to(path_to_search).as_posix()
+                content = path.read_text(encoding="utf-8")
+                digest = sha256(content.encode("utf-8")).hexdigest()
+                cached = (idea_source_score_sheet or {}).get(relative_path)
+                if isinstance(cached, dict) and cached.get("content_sha256") == digest:
                     idea = Idea(
-                        level = 0,
-                        path = str(path),
-                        evaluate_func = evaluate_func,
-                        source = initial_source,
+                        path=str(path),
+                        level=cached["level"],
+                        evaluate_func=None,
+                        content=content,
+                        score=cached["score"],
+                        raw_response=cached.get("raw_response", ""),
+                        info=cached["info"] or None,
+                        source=cached["source"],
+                        created_at=cached["created_at"],
                     )
-                
+                else:
+                    score, info = evaluate_func(content)
+                    idea = Idea(
+                        level=0,
+                        path=str(path),
+                        evaluate_func=None,
+                        content=content,
+                        score=score,
+                        info=info,
+                        source=initial_source,
+                    )
+
                 assert idea.score is not None
                 
-                if idea.score < initialization_cleanse_threshold:
-                    
-                    if delete_when_initial_cleanse:
-                        path.unlink()
-                        with self._console_lock:
-                            append_to_file(
-                                file_path=diary_path,
-                                content=self._("【%d号岛屿】 文件 %s 评分未达到%.2f，已删除。") % (self.id, basename(path), initialization_cleanse_threshold),
-                            )
-                            
-                    else:
-                        idea_source_path_ideas.append(idea)
-                        self.ideasearcher.record_ideas_in_backup([idea])
-                        with self._console_lock:
-                            append_to_file(
-                                file_path=diary_path,
-                                content=self._("【%d号岛屿】 文件 %s 评分未达到%.2f，已忽略。") % (self.id, basename(path), initialization_cleanse_threshold),
-                            )
-                            
-                else:
-                    idea_source_path_ideas.append(idea)
-                    self.ideasearcher.record_ideas_in_backup([idea])
-                    self.ideas.append(idea)
-                    with self._console_lock:
-                        append_to_file(
-                            file_path=diary_path,
-                            content=self._("【%d号岛屿】 初始文件 %s 已评分并加入%d号岛屿。") % (self.id, basename(path), self.id),
-                        )
-                    shutil.copy2(
-                        src = f"{idea_source_path}{seperator}{basename(path)}",
-                        dst = f"{self.path}{seperator}{basename(path)}",
-                    )
-                
-            new_score_sheet = {
-                basename(idea.path): {
+                accepted = idea.score >= initialization_cleanse_threshold
+                if not accepted and delete_when_initial_cleanse:
+                    path.unlink()
+                    continue
+
+                new_score_sheet[relative_path] = {
+                    "content_sha256": digest,
                     "score": idea.score,
                     "info": idea.info if idea.info is not None else "",
                     "raw_response": idea.raw_response if idea.raw_response is not None else "",
@@ -270,8 +200,21 @@ class Island:
                     "level": idea.level,
                     "created_at": idea.created_at,
                 }
-                for idea in idea_source_path_ideas
-            }
+                # The island and backup use flat filenames, even for nested seeds.
+                name = path.name
+                if path.parent != path_to_search:
+                    name = "seed_" + sha256(relative_path.encode("utf-8")).hexdigest() + ".idea"
+                idea.path = os.path.join(self.path, name)
+                self.ideasearcher.record_ideas_in_backup([idea])
+                if accepted:
+                    Path(idea.path).write_text(content, encoding="utf-8")
+                    self.ideas.append(idea)
+                with self._console_lock:
+                    if accepted:
+                        message = self._("【%d号岛屿】 初始文件 %s 已评分并加入%d号岛屿。") % (self.id, path, self.id)
+                    else:
+                        message = self._("【%d号岛屿】 文件 %s 评分未达到%.2f，已忽略。") % (self.id, path, initialization_cleanse_threshold)
+                    append_to_file(file_path=diary_path, content=message)
 
             with open(
                 file = idea_source_score_sheet_path, 
@@ -497,12 +440,13 @@ class Island:
         with self._lock:
             
             self._reset_ideas()
-            self.ideas = foreign_ideas
+            self.ideas = deepcopy(foreign_ideas)
             
-            for idea in foreign_ideas:
+            for idea in self.ideas:
+                idea.path = os.path.join(self.path, basename(idea.path))
                 assert idea.content is not None
                 with open(
-                    file = f"{self.path}{seperator}{basename(idea.path)}",
+                    file = idea.path,
                     mode = "w",
                     encoding = "UTF-8",
                 ) as file:
@@ -520,6 +464,8 @@ class Island:
         
         self.ideas = []
         
+        self._best_score = -np.inf
+        self._best_idea = None
         shutil.rmtree(self.path)
         guarantee_file_exist(
             file_path = self.path,

@@ -139,7 +139,7 @@ The following methods in the `IdeaSearcher` class constitute the primary user in
 ### Initialization
 
 - **`load_idea_skip_evaluation`**: `bool` (Default: `True`)
-  - If `True`, the system will attempt to load scores from a `score_sheet.json` file in the initial ideas directory, skipping re-evaluation.
+  - Reuse scores from `score_sheet_initial_ideas.json` only when both relative path and contents match. Older records without a content digest are evaluated again. Set to `False` after changing the evaluator or its inputs.
 - **`initialization_cleanse_threshold`**: `float` (Default: `-1.0`)
   - The minimum score an idea must achieve to survive the initial screening phase. Ideas below this threshold will be removed.
 - **`delete_when_initial_cleanse`**: `bool` (Default: `False`)
