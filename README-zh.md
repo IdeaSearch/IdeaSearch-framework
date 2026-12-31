@@ -139,7 +139,7 @@ pip install IdeaSearch
 ### 初始化 (Initialization)
 
 - **`load_idea_skip_evaluation`**: `bool` (默认: `True`)
-  - 如果为 `True`，系统会尝试从初始思路所在目录的 `score_sheet.json` 文件中加载分数，从而跳过对这些思路的重新评估。
+  - 仅当相对路径和文件内容都匹配时，才从 `score_sheet_initial_ideas.json` 复用分数。缺少内容摘要的旧记录将重新评分。评估函数或评估数据变化后，请设为 `False`。
 - **`initialization_cleanse_threshold`**: `float` (默认: `-1.0`)
   - 一个思路在初始净化阶段必须达到的最低分数。低于此阈值的思路将被删除。
 - **`delete_when_initial_cleanse`**: `bool` (默认: `False`)

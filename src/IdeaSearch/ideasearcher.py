@@ -689,9 +689,10 @@ class IdeaSearcher:
             for index in range(M):
             
                 island_to_colonize = self._islands[island_ids[index]]
-                assert island_to_colonize._best_idea is not None
+                if island_to_colonize._best_idea is None:
+                    continue
                 
-                self._islands[island_ids[-index]].accept_colonization(
+                self._islands[island_ids[-1 - index]].accept_colonization(
                     [island_to_colonize._best_idea]
                 )
                 
@@ -1234,7 +1235,7 @@ class IdeaSearcher:
             self._evaluate_func = helper.evaluate_func # type: ignore
             if hasattr(helper, "initial_ideas"): self._add_initial_ideas(helper.initial_ideas) # type: ignore
             if hasattr(helper, "system_prompt"): self._system_prompt = helper.system_prompt # type: ignore
-            if hasattr(helper, "assess_func"): self._mutation_func = helper.assess_func # type: ignore
+            if hasattr(helper, "assess_func"): self._assess_func = helper.assess_func # type: ignore
             if hasattr(helper, "mutation_func"): self._mutation_func = helper.mutation_func # type: ignore
             if hasattr(helper, "crossover_func"): self._crossover_func = helper.crossover_func # type: ignore
             if hasattr(helper, "filter_func"): self._filter_func = helper.filter_func # type: ignore
@@ -1671,7 +1672,7 @@ class IdeaSearcher:
     
         """
         Set the parameter load_idea_skip_evaluation to the given value, if it is of the type bool.
-        If `True`, attempts to skip re-evaluating initial ideas by loading their scores from a `score_sheet.json` file found in the same directory.
+        Reuse scores only for matching seed paths and contents. Set False when the evaluation changes.
         Its default value is True.
         """
 
@@ -2726,7 +2727,7 @@ class IdeaSearcher:
         
         """
         Get the current value of the `load_idea_skip_evaluation` parameter.
-        If `True`, attempts to skip re-evaluating initial ideas by loading their scores from a `score_sheet.json` file found in the same directory.
+        Reuse scores only for matching seed paths and contents. Set False when the evaluation changes.
         """
 
         return self._load_idea_skip_evaluation
